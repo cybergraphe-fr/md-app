@@ -168,8 +168,10 @@ services:
   # In-memory cache for rendered HTML. Password-protected via Docker secrets.
   # Listens on internal network only — NOT exposed to Traefik.
   md-redis:
-    image: redis:7.4-alpine
+    image: redis:8.10.3-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3 # 8.10.3 (26/10/2026, 19/11/2026)
     container_name: md-redis
+    # Durcissement VOC 23/10/2026.
+    read_only: true
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
