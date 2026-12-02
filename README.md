@@ -222,10 +222,6 @@ Base URL: `https://your-domain/api`
 | `POST` | `/api/files/:id/versions/:vid/restore` | Restore a version |
 | `GET` | `/api/files/:id/events` | SSE stream for collaborative editing |
 | `POST` | `/api/files/:id/broadcast` | Broadcast edit to collaborators |
-| `GET` | `/api/webhooks` | List webhooks |
-| `POST` | `/api/webhooks` | Create webhook `{url, events[], secret}`. Only `https://` public endpoints are accepted |
-| `PUT` | `/api/webhooks/:id` | Update webhook. Only `https://` public endpoints are accepted |
-| `DELETE` | `/api/webhooks/:id` | Delete webhook |
 | `GET` | `/api/plugins` | List loaded plugins |
 | `GET` | `/api/auth/login` | OIDC login redirect _(when configured)_ |
 | `GET` | `/api/auth/callback` | OIDC callback |
@@ -342,8 +338,6 @@ Internet → Traefik (TLS termination)
 
 Additional runtime hardening in `main`:
 
-- Webhook secrets are stored on disk but no longer exposed by list/update API responses.
-- Webhook registration and delivery reject loopback, link-local and private IP targets to reduce SSRF risk.
 - The live preview and unsaved HTML export sanitize rendered HTML before injection/download.
 - OIDC startup now refuses insecure default session signing and requires an explicit `MD_OIDC_SESSION_KEY`.
 
@@ -484,7 +478,7 @@ docker run --rm -v "$PWD":/src -w /src golang:1.25-alpine \
 - [x] **Collaborative editing** – SSE-based real-time co-editing with presence tracking
 - [x] **Plugin system** – extensible pipeline with 4 built-in plugins (TOC, word count, reading time, auto-link)
 - [x] **S3/SFTP backends** – `StorageBackend` interface with local + S3 adapters
-- [x] **Webhook notifications** – CRUD + HMAC-SHA256 signed async delivery with retries on save/create/delete
+- [ ] **Webhook notifications** – API removed 2026-11-27: it was shared by every anonymous workspace, unbounded, and never wired to file events
 - [x] **LDAP / SSO authentication** – OIDC/SSO with discovery, JWKS, RS256 JWT, session cookies
 - [ ] **Folders & tree navigation** – hierarchical file organization (backend supports paths, UI planned)
 

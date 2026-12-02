@@ -13,7 +13,6 @@ import (
 	"md/internal/cache"
 	"md/internal/config"
 	"md/internal/plugins"
-	"md/internal/webhooks"
 )
 
 // NewRouter assembles and returns the full HTTP router.
@@ -86,7 +85,6 @@ func NewRouter(cfg *config.Config, c *cache.Client, version string) http.Handler
 	}
 
 	// Initialize shared components
-	webhookMgr := webhooks.New(cfg.StoragePath + "/.webhooks.json")
 	collabHub := NewCollabHub()
 	pluginReg := plugins.NewRegistry()
 	_ = pluginReg // available for future render pipeline integration
@@ -105,7 +103,6 @@ func NewRouter(cfg *config.Config, c *cache.Client, version string) http.Handler
 		th := newTemplatesHandler()
 		sh := newSearchHandler(cfg.StoragePath)
 		vh := newVersionsHandler(cfg.StoragePath)
-		wh := newWebhookHandler(webhookMgr)
 		ch := newCollabHandler(collabHub)
 		wsh := newWorkspaceHandler(wsRegistry)
 		dh := newDesktopDownloadsHandler(cfg)
@@ -146,14 +143,6 @@ func NewRouter(cfg *config.Config, c *cache.Client, version string) http.Handler
 
 		// Search
 		r.Get("/api/search", sh.search)
-
-		// Webhooks
-		r.Route("/api/webhooks", func(r chi.Router) {
-			r.Get("/", wh.list)
-			r.Post("/", wh.create)
-			r.Put("/{id}", wh.update)
-			r.Delete("/{id}", wh.delete)
-		})
 
 		// Plugins
 		r.Get("/api/plugins", func(w http.ResponseWriter, r *http.Request) {
