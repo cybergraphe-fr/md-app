@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,6 +15,19 @@ import (
 	"md/internal/config"
 	"md/internal/plugins"
 )
+
+type renderCache interface {
+	Get(context.Context, string) (string, error)
+	Set(context.Context, string, string) error
+	Delete(context.Context, string) error
+}
+
+func optionalRenderCache(c *cache.Client) renderCache {
+	if c == nil {
+		return nil
+	}
+	return c
+}
 
 // NewRouter assembles and returns the full HTTP router.
 func NewRouter(cfg *config.Config, c *cache.Client, version string) http.Handler {
@@ -98,12 +112,12 @@ func NewRouter(cfg *config.Config, c *cache.Client, version string) http.Handler
 		r.Use(WorkspaceMiddleware(wsRegistry))
 		r.Use(apiKeyMiddleware(cfg, oidcCfg != nil))
 
-		fh := newFilesHandler(cfg.StoragePath, c)
+		fh := newFilesHandler(cfg.StoragePath, optionalRenderCache(c))
 		eh := newExportHandler(cfg.StoragePath, cfg)
 		th := newTemplatesHandler()
 		sh := newSearchHandler(cfg.StoragePath)
 		vh := newVersionsHandler(cfg.StoragePath)
-		ch := newCollabHandler(collabHub)
+		ch := newCollabHandler(collabHub, cfg.StoragePath)
 		wsh := newWorkspaceHandler(wsRegistry)
 		dh := newDesktopDownloadsHandler(cfg)
 

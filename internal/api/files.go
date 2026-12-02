@@ -20,7 +20,6 @@ import (
 	"github.com/yuin/goldmark/renderer/html"
 	"go.abhg.dev/goldmark/frontmatter"
 
-	"md/internal/cache"
 	"md/internal/storage"
 )
 
@@ -198,10 +197,10 @@ func replaceMermaidFences(content string) string {
 
 type filesHandler struct {
 	basePath string
-	cache    *cache.Client
+	cache    renderCache
 }
 
-func newFilesHandler(basePath string, c *cache.Client) *filesHandler {
+func newFilesHandler(basePath string, c renderCache) *filesHandler {
 	return &filesHandler{basePath: basePath, cache: c}
 }
 
@@ -288,8 +287,7 @@ func (h *filesHandler) update(w http.ResponseWriter, r *http.Request) {
 	}
 	// Invalidate cache
 	if h.cache != nil {
-		_ = h.cache.Delete(r.Context(), "render:"+id)
-		_ = h.cache.Delete(r.Context(), "render:"+renderCacheVersion+":"+id)
+		_ = h.cache.Delete(r.Context(), renderCacheKey(WorkspaceFromContext(r), id))
 	}
 	writeJSON(w, http.StatusOK, f)
 }
@@ -306,8 +304,7 @@ func (h *filesHandler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.cache != nil {
-		_ = h.cache.Delete(r.Context(), "render:"+id)
-		_ = h.cache.Delete(r.Context(), "render:"+renderCacheVersion+":"+id)
+		_ = h.cache.Delete(r.Context(), renderCacheKey(WorkspaceFromContext(r), id))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -316,7 +313,21 @@ func (h *filesHandler) delete(w http.ResponseWriter, r *http.Request) {
 // Returns rendered HTML (from cache if available).
 func (h *filesHandler) render(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	cacheKey := "render:" + renderCacheVersion + ":" + id
+	wsID := WorkspaceFromContext(r)
+	if wsID == "" {
+		writeError(w, http.StatusBadRequest, "workspace required")
+		return
+	}
+	store := h.store(r)
+	if _, err := store.GetMeta(id); err != nil {
+		if err == storage.ErrNotFound || err == storage.ErrInvalidID {
+			writeError(w, http.StatusNotFound, "file not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "could not read file")
+		return
+	}
+	cacheKey := renderCacheKey(wsID, id)
 
 	// Check cache
 	if h.cache != nil {
@@ -329,7 +340,7 @@ func (h *filesHandler) render(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	fwc, err := h.store(r).GetContent(id)
+	fwc, err := store.GetContent(id)
 	if err != nil {
 		if err == storage.ErrNotFound {
 			writeError(w, http.StatusNotFound, "file not found")
@@ -356,6 +367,10 @@ func (h *filesHandler) render(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("X-Cache", "MISS")
 	writeJSON(w, http.StatusOK, result)
+}
+
+func renderCacheKey(workspaceID, fileID string) string {
+	return "render:" + renderCacheVersion + ":" + workspaceID + ":" + fileID
 }
 
 // POST /api/files/render  (ad-hoc render without saving)

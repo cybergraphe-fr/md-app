@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+
+	"md/internal/storage"
 )
 
 // ---- SSE-based collaborative editing hub ----
@@ -17,7 +20,7 @@ import (
 // CollabHub manages per-file collaboration rooms.
 type CollabHub struct {
 	mu    sync.RWMutex
-	rooms map[string]*collabRoom // fileID -> room
+	rooms map[string]*collabRoom // workspaceID:fileID -> room
 }
 
 // collabRoom groups SSE clients editing the same file.
@@ -79,11 +82,12 @@ func (h *CollabHub) removeClient(fileID, clientID string) {
 
 // collabHandler exposes SSE endpoints for live collaboration.
 type collabHandler struct {
-	hub *CollabHub
+	hub      *CollabHub
+	basePath string
 }
 
-func newCollabHandler(hub *CollabHub) *collabHandler {
-	return &collabHandler{hub: hub}
+func newCollabHandler(hub *CollabHub, basePath string) *collabHandler {
+	return &collabHandler{hub: hub, basePath: basePath}
 }
 
 // GET /api/files/{id}/events — SSE stream for live updates.
@@ -95,6 +99,11 @@ func newCollabHandler(hub *CollabHub) *collabHandler {
 //	: keepalive              — sent every 30 s to keep the connection alive
 func (ch *collabHandler) events(w http.ResponseWriter, r *http.Request) {
 	fileID := chi.URLParam(r, "id")
+	workspaceID := WorkspaceFromContext(r)
+	roomKey, ok := ch.roomKey(w, r, workspaceID, fileID)
+	if !ok {
+		return
+	}
 
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -110,14 +119,14 @@ func (ch *collabHandler) events(w http.ResponseWriter, r *http.Request) {
 		done:   make(chan struct{}),
 	}
 
-	room := ch.hub.getOrCreateRoom(fileID)
+	room := ch.hub.getOrCreateRoom(roomKey)
 	room.mu.Lock()
 	room.clients[clientID] = client
 	room.mu.Unlock()
 
 	defer func() {
 		close(client.done)
-		ch.hub.removeClient(fileID, clientID)
+		ch.hub.removeClient(roomKey, clientID)
 		ch.broadcastPresence(room)
 		slog.Info("collab: client disconnected", "file_id", fileID, "client", clientID)
 	}()
@@ -170,6 +179,11 @@ func (ch *collabHandler) events(w http.ResponseWriter, r *http.Request) {
 //	}
 func (ch *collabHandler) broadcast(w http.ResponseWriter, r *http.Request) {
 	fileID := chi.URLParam(r, "id")
+	workspaceID := WorkspaceFromContext(r)
+	roomKey, ok := ch.roomKey(w, r, workspaceID, fileID)
+	if !ok {
+		return
+	}
 
 	var body struct {
 		Type    string `json:"type"`
@@ -200,7 +214,7 @@ func (ch *collabHandler) broadcast(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ch.hub.mu.RLock()
-	room, ok := ch.hub.rooms[fileID]
+	room, ok := ch.hub.rooms[roomKey]
 	ch.hub.mu.RUnlock()
 
 	if !ok {
@@ -227,6 +241,23 @@ func (ch *collabHandler) broadcast(w http.ResponseWriter, r *http.Request) {
 	room.mu.RUnlock()
 
 	writeJSON(w, http.StatusOK, map[string]any{"delivered": delivered})
+}
+
+func (ch *collabHandler) roomKey(w http.ResponseWriter, r *http.Request, workspaceID, fileID string) (string, bool) {
+	if workspaceID == "" {
+		writeError(w, http.StatusBadRequest, "workspace required")
+		return "", false
+	}
+	store := storage.New(filepath.Join(ch.basePath, "workspaces", workspaceID))
+	if _, err := store.GetMeta(fileID); err != nil {
+		if err == storage.ErrNotFound || err == storage.ErrInvalidID {
+			writeError(w, http.StatusNotFound, "file not found")
+			return "", false
+		}
+		writeError(w, http.StatusInternalServerError, "could not read file")
+		return "", false
+	}
+	return workspaceID + ":" + fileID, true
 }
 
 // broadcastPresence sends the current user list to every client in a room.
