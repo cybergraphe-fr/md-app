@@ -146,9 +146,19 @@ def _pinned_opener(scheme, address):
     )
 
 
+# Mêmes en-têtes que le chargeur d'origine de WeasyPrint : sans agent déclaré, beaucoup
+# d'hébergeurs d'images (Cloudflare, Wikimedia) répondent 403.
+_HTTP_HEADERS = {
+    "User-Agent": "WeasyPrint",
+    "Accept": "*/*",
+    "Accept-Encoding": "gzip, deflate",
+}
+
+
 def _request_pinned_url(url, scheme, address):
     opener = _pinned_opener(scheme, address)
-    return opener.open(url, timeout=10)
+    request = urllib.request.Request(url, headers=_HTTP_HEADERS)
+    return opener.open(request, timeout=10)
 
 
 # Plafonds par ressource distante : une archive minuscule peut se décompresser en
